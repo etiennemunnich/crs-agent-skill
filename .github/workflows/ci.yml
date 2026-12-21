@@ -14,9 +14,9 @@ jobs:
     name: Markdown Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: DavidAnson/markdownlint-cli2-action@v19
+      - uses: DavidAnson/markdownlint-cli2-action@05f32210e84442804257b2a6f20b273450ec8265 # v19.1.0
         with:
           globs: |
             **/*.md
@@ -28,7 +28,7 @@ jobs:
     name: YAML Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install yamllint
         run: pip install yamllint
@@ -40,10 +40,10 @@ jobs:
     name: ShellCheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Run ShellCheck
-        uses: ludeeus/action-shellcheck@2.0.0
+        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
         with:
           scandir: src/waf-rule-management/scripts
           severity: warning
@@ -52,9 +52,9 @@ jobs:
     name: Python Syntax Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -63,20 +63,81 @@ jobs:
 
       - name: Check Python syntax
         run: |
-          python -m py_compile src/waf-rule-management/scripts/validate_rule.py
-          python -m py_compile src/waf-rule-management/scripts/lint_regex.py
-          python -m py_compile src/waf-rule-management/scripts/lint_crs_rule.py
-          python -m py_compile src/waf-rule-management/scripts/analyze_log.py
-          python -m py_compile src/waf-rule-management/scripts/audit_log_parser.py
-          python -m py_compile src/waf-rule-management/scripts/openapi_to_rules.py
-          python -m py_compile src/waf-rule-management/scripts/generate_ftw_test.py
-          python -m py_compile src/waf-rule-management/scripts/generate_exclusion.py
-          python -m py_compile src/waf-rule-management/scripts/validate_exclusion.py
-          python -m py_compile src/waf-rule-management/scripts/detect_app_profile.py
+          for script in src/waf-rule-management/scripts/*.py; do
+            python -m py_compile "$script"
+          done
 
       - name: Check script --help flags
         run: |
+          failed=0
           for script in src/waf-rule-management/scripts/*.py; do
             echo "Checking $script --help ..."
-            python "$script" --help > /dev/null 2>&1 || echo "WARNING: $script --help failed"
+            python "$script" --help > /dev/null 2>&1 || { echo "::error file=$script::--help failed"; failed=1; }
           done
+          exit $failed
+
+  unit-tests:
+    name: Unit tests (Python ${{ matrix.python }})
+    # 3.8 is the oldest Python CONTRIBUTING.md supports; ubuntu-24.04 runners no longer ship it.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.8"
+            os: ubuntu-22.04
+          - python: "3.12"
+            os: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install dependencies
+        run: pip install pyyaml pytest
+
+      - name: Run tests
+        run: python -m pytest -q tests
+
+  crs-release:
+    name: Scripts against CRS ${{ matrix.crs }}
+    # The built-in validator and lint --crs must be clean on real CRS rules,
+    # and crs_contrib_check.py must pass with the tool versions CRS pins.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crs: ["v4.31.0", "v4.25.0"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Checkout CRS ${{ matrix.crs }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: coreruleset/coreruleset
+          ref: ${{ matrix.crs }}
+          path: crs
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install CRS's pinned linters
+        run: |
+          pins() { sed -n "s/^ *$1: *['\"]\{0,1\}\([0-9][^'\" ]*\).*/\1/p" crs/.github/workflows/lint.y*ml | head -1; }
+          pip install pyyaml pytest "secrules-parsing==$(pins SECRULES_PARSING_VERSION)" "crs-linter==$(pins CRS_LINTER_VERSION)"
+
+      - name: Run tests against CRS rules
+        env:
+          CRS_DIR: ${{ github.workspace }}/crs
+        run: python -m pytest -q tests
+
+      - name: CRS contributor check
+        run: |
+          python src/waf-rule-management/scripts/crs_contrib_check.py crs \
+            --version "${CRS_REF#v}" --skip-toolchain -o text
+        env:
+          CRS_REF: ${{ matrix.crs }}

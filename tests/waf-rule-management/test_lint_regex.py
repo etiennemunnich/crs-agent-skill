@@ -36,6 +36,15 @@ class ExtractRxPatternsTests(unittest.TestCase):
     def test_quoted_and_slash_patterns(self):
         self.assertEqual(extract('@rx "^(?:foo|bar)$"\n@rx /x+y/\n'), ["x+y", "^(?:foo|bar)$"])
 
+    def test_standard_seclang_form_operator_inside_quotes(self):
+        # CRS writes rules as SecRule ARGS "@rx pattern" "actions". Before the
+        # fix this form was never extracted, so every CRS rule linted clean.
+        rule = 'SecRule ARGS "@rx (a+)+$" \\\n    "id:100001,phase:2,block"\n'
+        self.assertEqual(extract(rule), ["(a+)+$"])
+
+    def test_negated_operator_and_escaped_quote(self):
+        self.assertEqual(extract('SecRule ARGS "!@rx ^a\\"b$" "id:1"\n'), ['^a"b$'])
+
 
 if __name__ == "__main__":
     unittest.main()

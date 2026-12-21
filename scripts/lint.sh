@@ -57,6 +57,15 @@ for f in src/waf-rule-management/scripts/*.py; do
 done
 $help_ok && pass "All .py scripts support --help"
 
+# ── Unit tests ────────────────────────────────────────────────
+step "Unit tests (pytest)"
+# Set CRS_DIR to a coreruleset checkout to also check every CRS rule file.
+if python3 -c "import pytest" 2>/dev/null; then
+    python3 -m pytest -q tests && pass "pytest" || fail "pytest"
+else
+    fail "pytest not found (python3 -m pip install pytest)"
+fi
+
 # ── Agent Skill validation ────────────────────────────────────
 step "Agent Skill validation (skills-ref)"
 if command -v skills-ref &>/dev/null; then

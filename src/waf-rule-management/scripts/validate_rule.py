@@ -2,8 +2,11 @@
 """
 Validate ModSecurity SecRule/SecAction syntax.
 Uses crslang (https://github.com/coreruleset/crslang) when available for accurate parsing.
+Uses secrules-parser (secrules-parsing on PyPI, the parser CRS CI runs) when available.
 Uses official legacy ModSecurity rules-check tools when available.
-Falls back to regex-based validation only when parser tools are unavailable.
+Falls back to a built-in SecLang reader (seclang_parse.py) only when parser tools are
+unavailable. The fallback understands line continuations, quoted arguments with escaped
+quotes and chained rules, and reports physical line numbers.
 """
 import argparse
 import json
@@ -14,6 +17,8 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Dict, List
+
+import seclang_parse
 
 
 def parse_args():
@@ -37,6 +42,11 @@ def parse_args():
         "--no-crslang",
         action="store_true",
         help="Skip crslang validation",
+    )
+    parser.add_argument(
+        "--no-secrules-parser",
+        action="store_true",
+        help="Skip secrules-parser validation (the parser CRS CI uses)",
     )
     parser.add_argument(
         "--no-legacy",
@@ -66,6 +76,26 @@ def validate_with_crslang(path: Path) -> tuple:
         return False, [{"line": 0, "severity": "error", "message": result.stderr.strip() or "crslang parse failed"}]
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return None, []
+
+
+def validate_with_secrules_parser(path: Path) -> tuple:
+    """Use secrules-parser -c (as CRS CI does). Returns (valid, errors). None = not available."""
+    exe = shutil.which("secrules-parser")
+    if not exe:
+        return None, []
+    try:
+        result = subprocess.run(
+            [exe, "-c", "-f", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return None, []
+    if result.returncode == 0:
+        return True, []
+    message = (result.stdout + "\n" + result.stderr).strip() or "secrules-parser failed"
+    return False, [{"line": 0, "severity": "error", "message": message}]
 
 
 def get_legacy_validator() -> str:
@@ -109,93 +139,109 @@ def validate_with_legacy_tool(path: Path) -> tuple:
         return None, [], ""
 
 
-# SecRule: SecRule VARIABLE "OPERATOR pattern" "ACTIONS"
-# SecAction: SecAction "ACTIONS"
-# SecRuleUpdateTargetById: SecRuleUpdateTargetById ID "!VAR"
-SECRULE_RE = re.compile(
-    r"^\s*SecRule\s+"
-    r"([^\s\"']+)\s+"  # variable
-    r"([\"'])([^\"']*)\2\s+"  # operator + pattern (quoted)
-    r"([\"'])(.*)\4\s*$",  # actions (quoted, may span continuation)
-    re.MULTILINE | re.DOTALL,
-)
-SECACTION_RE = re.compile(
-    r"^\s*SecAction\s+"
-    r"([\"'])(.*)\1\s*$",
-    re.MULTILINE | re.DOTALL,
-)
-SECRULEUPDATE_RE = re.compile(
-    r"^\s*SecRuleUpdateTargetById\s+(\d+)\s+([\"'])([^\"']+)\2\s*$",
-    re.MULTILINE,
+UPDATE_TARGET_DIRECTIVES = (
+    "SecRuleUpdateTargetById",
+    "SecRuleUpdateTargetByTag",
+    "SecRuleUpdateTargetByMsg",
 )
 
 
-def validate_rule_line(line: str, line_num: int) -> List[Dict]:
-    """Validate a single rule line, return list of issues."""
-    issues = []
-    stripped = line.strip()
+def _issue(line: int, severity: str, message: str) -> Dict:
+    return {"line": line, "severity": severity, "message": message}
 
-    # Skip comments and empty
-    if not stripped or stripped.startswith("#"):
-        return issues
 
-    # SecRule
-    if stripped.startswith("SecRule "):
-        m = SECRULE_RE.match(stripped)
-        if not m:
-            # Check for line continuation (backslash at end)
-            if stripped.rstrip().endswith("\\"):
-                return issues  # Multi-line, skip simple check
-            issues.append({
-                "line": line_num,
-                "severity": "error",
-                "message": "Invalid SecRule syntax. Expected: SecRule VARIABLE \"@OPERATOR pattern\" \"ACTIONS\"",
-            })
-        else:
-            var, op_pattern, actions = m.group(1), m.group(3), m.group(5)
-            if not op_pattern.strip().startswith("@"):
-                issues.append({
-                    "line": line_num,
-                    "severity": "warning",
-                    "message": "Operator should start with @ (e.g. @rx, @pm)",
-                })
-            # Check for id in actions
-            if "id:" not in actions and "id:" not in line:
-                issues.append({
-                    "line": line_num,
-                    "severity": "warning",
-                    "message": "SecRule should include id: action",
-                })
+def validate_directive(d: "seclang_parse.Directive", chain_link: bool) -> List[Dict]:
+    """Check one logical directive. chain_link: this SecRule follows a `chain`."""
+    issues: List[Dict] = []
+    if d.error:
+        # ModSecurity v2/v3 and secrules-parser load a directive whose last quote
+        # is never closed, so this is a warning: almost always a typo, not a load failure.
+        issues.append(_issue(
+            d.line, "warning",
+            "%s: %s (engines accept it, but the quote is probably missing)" % (d.name or "directive", d.error),
+        ))
 
-    # SecAction
-    elif stripped.startswith("SecAction "):
-        if not SECACTION_RE.match(stripped):
-            issues.append({
-                "line": line_num,
-                "severity": "error",
-                "message": "Invalid SecAction syntax. Expected: SecAction \"ACTIONS\"",
-            })
+    if d.name == "SecRule":
+        if len(d.args) < 2:
+            issues.append(_issue(
+                d.line, "error",
+                'Invalid SecRule syntax. Expected: SecRule VARIABLE "@OPERATOR pattern" "ACTIONS"',
+            ))
+            return issues
+        if len(d.args) > 3:
+            issues.append(_issue(
+                d.line, "error",
+                "SecRule has %d arguments; expected VARIABLE, OPERATOR and ACTIONS "
+                "(an unquoted space or a missing line continuation?)" % len(d.args),
+            ))
+            return issues
+        operator = d.args[1].strip()
+        if not (operator.startswith("@") or operator.startswith("!@")):
+            issues.append(_issue(
+                d.line, "warning",
+                "Operator should start with @ (e.g. @rx, @pm); without it the engine assumes @rx",
+            ))
+        actions = seclang_parse.split_actions(d.args[2]) if len(d.args) == 3 else []
+        names = [n for n, _ in actions]
+        if len(d.args) == 2 and not chain_link:
+            issues.append(_issue(d.line, "warning", "SecRule has no actions; it relies on SecDefaultAction"))
+        if not chain_link and "id" not in names:
+            issues.append(_issue(d.line, "warning", "SecRule should include id: action"))
+        if chain_link and "id" in names:
+            issues.append(_issue(d.line, "error", "id: is not allowed in a chained rule (only on the chain head)"))
 
-    # SecRuleUpdateTargetById
-    elif stripped.startswith("SecRuleUpdateTargetById "):
-        if not SECRULEUPDATE_RE.match(stripped):
-            issues.append({
-                "line": line_num,
-                "severity": "error",
-                "message": "Invalid SecRuleUpdateTargetById syntax",
-            })
+    elif d.name == "SecAction":
+        if len(d.args) != 1:
+            issues.append(_issue(d.line, "error", 'Invalid SecAction syntax. Expected: SecAction "ACTIONS"'))
+        elif "id" not in [n for n, _ in seclang_parse.split_actions(d.args[0])]:
+            issues.append(_issue(d.line, "warning", "SecAction should include id: action"))
+
+    elif d.name in UPDATE_TARGET_DIRECTIVES:
+        if len(d.args) not in (2, 3):
+            issues.append(_issue(d.line, "error", "Invalid %s syntax" % d.name))
+        elif d.name == "SecRuleUpdateTargetById" and not all(
+            part.isdigit() or ("-" in part and all(x.isdigit() for x in part.split("-", 1)))
+            for part in d.args[0].split(",")
+        ):
+            issues.append(_issue(d.line, "error", "SecRuleUpdateTargetById needs a rule ID or ID range"))
 
     return issues
 
 
-def validate_file(path: Path, use_crslang: bool = True, use_legacy: bool = True) -> dict:
+def validate_text(content: str) -> List[Dict]:
+    """Run the built-in checks over a whole file's text."""
+    issues: List[Dict] = []
+    pending_chain = False
+    last_rule = None
+    for d in seclang_parse.directives(content):
+        chain_link = pending_chain and d.name == "SecRule"
+        if pending_chain and d.name != "SecRule":
+            issues.append(_issue(
+                last_rule.line, "error",
+                "Rule ends with chain but the next directive (%s, line %d) is not a SecRule" % (d.name, d.line),
+            ))
+            pending_chain = False
+        issues.extend(validate_directive(d, chain_link))
+        if d.name in seclang_parse.RULE_DIRECTIVES:
+            last_rule = d
+            actions_arg = d.args[2] if d.name == "SecRule" and len(d.args) == 3 else (
+                d.args[0] if d.name == "SecAction" and d.args else "")
+            pending_chain = "chain" in [n for n, _ in seclang_parse.split_actions(actions_arg)]
+    if pending_chain and last_rule is not None:
+        issues.append(_issue(last_rule.line, "error", "Rule ends with chain but no chained SecRule follows"))
+    return issues
+
+
+def validate_file(path: Path, use_crslang: bool = True, use_legacy: bool = True,
+                  use_secrules: bool = True) -> dict:
     """Validate a rule file, return report dict."""
-    report = {"file": str(path), "valid": True, "errors": [], "warnings": [], "validator": "regex"}
+    report = {"file": str(path), "valid": True, "errors": [], "warnings": [], "validator": "builtin"}
 
     # Prefer parser-based validation:
     # 1) crslang
-    # 2) official legacy ModSecurity rules-check
-    # If neither available, fall back to regex heuristics.
+    # 2) secrules-parser (what CRS CI runs)
+    # 3) official legacy ModSecurity rules-check
+    # If none is available, fall back to the built-in SecLang reader.
     parser_validators_used = []
 
     if use_crslang:
@@ -212,6 +258,22 @@ def validate_file(path: Path, use_crslang: bool = True, use_legacy: bool = True)
                 "line": 0,
                 "severity": "warning",
                 "message": "crslang not found; continuing with other validators",
+            })
+
+    if use_secrules:
+        sp_result, sp_errors = validate_with_secrules_parser(path)
+        if sp_result is not None:
+            parser_validators_used.append("secrules-parser")
+            if not sp_result:
+                report["errors"].extend(sp_errors)
+                report["validator"] = "+".join(parser_validators_used)
+                report["valid"] = False
+                return report
+        else:
+            report["warnings"].append({
+                "line": 0,
+                "severity": "warning",
+                "message": "secrules-parser not found (pip install secrules-parsing); continuing",
             })
 
     if use_legacy:
@@ -243,30 +305,12 @@ def validate_file(path: Path, use_crslang: bool = True, use_legacy: bool = True)
         report["errors"].append({"line": 0, "message": f"Could not read file: {e}"})
         return report
 
-    # Handle line continuations
-    lines = []
-    current = []
-    for line in content.split("\n"):
-        if current:
-            current.append(line)
-            if not line.rstrip().endswith("\\"):
-                lines.append("\n".join(current))
-                current = []
+    report["validator"] = "builtin"
+    for issue in validate_text(content):
+        if issue["severity"] == "error":
+            report["errors"].append(issue)
         else:
-            if line.rstrip().endswith("\\"):
-                current = [line]
-            else:
-                lines.append(line)
-
-    if current:
-        lines.append("\n".join(current))
-
-    for i, line in enumerate(lines, 1):
-        for issue in validate_rule_line(line, i):
-            if issue["severity"] == "error":
-                report["errors"].append(issue)
-            else:
-                report["warnings"].append(issue)
+            report["warnings"].append(issue)
 
     report["valid"] = len(report["errors"]) == 0
     return report
@@ -285,6 +329,7 @@ def main():
                 f,
                 use_crslang=not args.no_crslang,
                 use_legacy=not args.no_legacy,
+                use_secrules=not args.no_secrules_parser,
             )
         )
 

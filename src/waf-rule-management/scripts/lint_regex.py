@@ -54,6 +54,18 @@ def extract_rx_patterns(content: str, path: Path) -> List[Tuple[int, str, str]]:
         # Avoid double-counting if slash pattern was already found
         if not any(r[1] == full for r in results):
             results.append((line_no, full, pattern))
+    # 3) Standard SecLang form, operator inside the quotes: "@rx pattern"
+    #    (also "!@rx pattern"). This is how CRS and most rules are written.
+    op_re = re.compile(
+        r'(["\'])!?@rx\s+((?:\\.|(?!\1)[^\\])*)\1',
+        re.MULTILINE | re.DOTALL,
+    )
+    for m in op_re.finditer(content):
+        pattern = m.group(2).replace("\\'", "'").replace('\\"', '"')
+        line_no = content[: m.start()].count("\n") + 1
+        full = m.group(0)
+        if not any(r[0] == line_no and r[2] == pattern for r in results):
+            results.append((line_no, full, pattern))
     return results
 
 
@@ -69,10 +81,12 @@ def check_redos(pattern: str) -> List[str]:
 def check_perf(pattern: str, full_match: str) -> List[str]:
     """Check for performance improvement opportunities."""
     hints = []
+    # Normalise to '@rx "pattern"' so the hints work for every quoting form
+    normalised = '@rx "' + pattern + '"'
     for pat, msg in PERF_HINTS:
-        if re.search(pat, full_match):
+        if re.search(pat, normalised):
             hints.append(msg)
-    if CAPTURE_HINT.search(full_match):
+    if CAPTURE_HINT.search(normalised):
         hints.append("Unnecessary capture group? Use (?:...) for non-capturing")
     return hints
 
@@ -85,8 +99,13 @@ def check_transforms(rule_block: str) -> List[str]:
     targets_args = var_match and "ARGS" in var_match.group(1)
     if targets_args and "t:urlDecodeUni" not in rule_block and "@rx" in rule_block:
         hints.append("ARGS with @rx: consider t:urlDecodeUni (attackers encode payloads)")
-    if "t:lowercase" not in rule_block and "(?i)" in rule_block:
-        hints.append("Case-insensitive @rx: consider t:lowercase instead of (?i)")
+    # CRS CONTRIBUTING.md, "Case-Insensitive Matching": use (?i) for @rx,
+    # not t:lowercase (keeps original casing in MATCHED_VAR and logs).
+    if "t:lowercase" in rule_block and "@rx" in rule_block and "(?i)" not in rule_block:
+        hints.append(
+            "Case-insensitive @rx: CRS prefers the (?i) flag over t:lowercase "
+            "unless a chained non-regex operator needs the lowercased value"
+        )
     return hints
 
 
