@@ -81,6 +81,8 @@ All scripts live under `src/waf-rule-management/scripts/`.
 | `install_tools.sh` | Install all required Go and Python tools (go-ftw, crs-toolchain, crslang, PyYAML) |
 | `validate_rule.py` | SecRule syntax validation via crslang and legacy parser |
 | `lint_regex.py` | ReDoS and regex performance linting |
+| `crs_contrib_check.py` | CRS contributor mode: run CRS CI's lint checks on a CRS checkout with the versions CRS pins |
+| `seclang_parse.py` | Shared SecLang reader (line continuations, quoted arguments, chains) used by the validators |
 | `lint_crs_rule.py` | CRS convention checker (ID ranges, phases, actions, metadata) |
 | `analyze_log.py` | Audit log parser -- summaries, top triggered rules, per-rule detail |
 | `audit_log_parser.py` | Low-level audit log parser (native and JSON formats) |

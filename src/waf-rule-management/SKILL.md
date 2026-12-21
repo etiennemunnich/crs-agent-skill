@@ -67,9 +67,11 @@ Custom rule IDs: **100000–199999** (avoids CRS conflicts).
 ### Essential Commands
 
 ```bash
-python scripts/validate_rule.py rule.conf            # Validate syntax (crslang first, then legacy)
+python scripts/validate_rule.py rule.conf            # Validate syntax (crslang, secrules-parser, legacy, then built-in)
 python scripts/lint_regex.py rule.conf -v             # ReDoS/performance lint
-python scripts/lint_crs_rule.py rule.conf             # CRS convention lint
+python scripts/lint_crs_rule.py rule.conf             # CRS convention lint (custom rules)
+python scripts/lint_crs_rule.py --crs rule.conf       # Same, for rules written for the CRS repo
+python scripts/crs_contrib_check.py ~/coreruleset    # CRS CI's lint checks, with CRS's pinned versions
 python scripts/analyze_log.py audit.log --summary     # Log analysis
 python scripts/analyze_log.py audit.log --explain     # Why rules triggered
 python scripts/openapi_to_rules.py spec.yaml -o r.conf  # OpenAPI → rules
@@ -312,7 +314,7 @@ crs-toolchain util fp-finder 942170
 
 ## CRS Contribution
 
-[crs-contribution-workflow.md](references/crs-contribution-workflow.md) | [crs-rule-format.md](references/crs-rule-format.md). Lint: `python scripts/lint_crs_rule.py`. Before submit: `crs-toolchain util fp-finder RULE_ID`.
+[crs-contribution-workflow.md](references/crs-contribution-workflow.md) | [crs-rule-format.md](references/crs-rule-format.md). Lint: `python scripts/lint_crs_rule.py --crs`. Before submit, from your CRS branch: `python scripts/crs_contrib_check.py <crs-checkout>` (runs secrules-parser, crs-linter and crs-toolchain as CRS CI does, with the versions CRS pins) and `crs-toolchain util fp-finder RULE_ID`. Read CRS's `CONTRIBUTING.md`, `AGENTS.md` and `AI-CONTRIBUTIONS.md` first: AI-assisted PRs must say so.
 
 ---
 

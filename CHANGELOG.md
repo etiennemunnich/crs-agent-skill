@@ -10,6 +10,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **crs_contrib_check.py** — CRS contributor mode. Runs what CRS CI runs on a CRS checkout (`secrules-parser -c`, `crs-linter` with `crs-linter.toml` or the 4.25 LTS `util/` lists, `crs-toolchain regex format/compare`, `util renumber-tests`), reads the pinned tool versions from the checkout's own workflows, and warns on version mismatches. Missing tools are reported as skipped, never as passed.
+- **lint_crs_rule.py --crs** — for rules written for the CRS repo: no reserved-ID or custom-range findings; flags IDs outside 900000–999999.
+- **seclang_parse.py** — shared SecLang reader: joins backslash continuations, reads quoted arguments with escaped quotes, resolves chains, keeps physical line numbers.
+- **Tests** — multi-line, chain and broken-rule fixtures; tests for the validator, linter, reader and contributor check (10 fail on the old code). With `CRS_DIR` set, every CRS rule file must validate and lint clean.
+- **CI** — unit tests on Python 3.8 and 3.12; a job that runs the scripts against CRS v4.31.0 and v4.25.0 LTS with CRS's pinned linters.
+
+### Fixed
+
+- **validate_rule.py** — the built-in fallback reported 519 false errors on CRS main (every continued rule, and every pattern containing a quote). It now reports 0, uses physical line numbers, does not ask chain links for an `id`, flags `id` on a chain link and a dangling `chain`. Uses secrules-parser (what CRS CI runs) when installed. An unclosed final quote is a warning, because ModSecurity v2/v3 and secrules-parser load it.
+- **lint_crs_rule.py** — checks each logical rule instead of each line, so actions on their own lines are seen (316 false `severity_required` hits on CRS main, now 0). `severity_required` now applies only to rules that add to the inbound score, not threshold setup or 949's blocking sums.
+- **lint_regex.py** — reads the standard `"@rx pattern"` and `"!@rx pattern"` forms (it found 8 patterns in CRS main, now 344); the case-insensitivity hint follows CRS and prefers `(?i)` over `t:lowercase`. (From the 921120 work.)
+- **openapi_to_rules.py** — failed to start on Python 3.8 (`list[str]` annotations); output unchanged.
+- **CI** — every action pinned to a commit SHA; `--help` failures now fail the job; `py_compile` covers every script.
+
 ---
 
 ## [1.2] — 2026-04-09

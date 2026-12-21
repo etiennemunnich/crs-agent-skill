@@ -37,7 +37,8 @@ When adding or changing CRS rules, consider all three. go-ftw is **required** fo
    - `research/` — TTPs, CVEs, vendor docs
    - `examples/` — Exclusion examples, validation reports
 4. **Apply CRS conventions** — See [CRS PR requirements](#crs-pr-requirements) below.
-5. **Validate** — `validate_rule.py` (crslang primary), `lint_regex.py`, `lint_crs_rule.py`, CRS Sandbox. See [crslang-reference.md](crslang-reference.md).
+5. **Validate** — `crs_contrib_check.py <crs-checkout>` first: it runs what CRS CI runs (`secrules-parser -c`, `crs-linter` with the checkout's `crs-linter.toml`, `crs-toolchain regex format/compare` and `util renumber-tests`) and reads the tool versions to use from the checkout's own `.github/workflows/`. A missing tool is reported as skipped, never as a pass. Then `lint_regex.py`, `lint_crs_rule.py --crs`, CRS Sandbox. See [crslang-reference.md](crslang-reference.md).
+   Read CRS's [CONTRIBUTING.md](https://github.com/coreruleset/coreruleset/blob/main/CONTRIBUTING.md), [AGENTS.md](https://github.com/coreruleset/coreruleset/blob/main/AGENTS.md) and [AI-CONTRIBUTIONS.md](https://github.com/coreruleset/coreruleset/blob/main/AI-CONTRIBUTIONS.md) before opening a PR: AI-assisted contributions must be disclosed.
 6. **Run go-ftw** — Against CRS `tests/regression/tests/` or local test dir. Use `docker` or `finch`. Sandbox fallback when containers unavailable.
 7. **Submit nuclei template** — If new attack surface, submit to [nuclei-templates](https://github.com/projectdiscovery/nuclei-templates) per their CONTRIBUTING.md and TEMPLATE-CREATION-GUIDE.md.
 

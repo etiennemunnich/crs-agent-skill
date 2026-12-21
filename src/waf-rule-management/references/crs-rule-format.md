@@ -189,8 +189,10 @@ For virtual-patch rules that must block immediately: use `deny,status:403` inste
 ### Lint Check
 
 ```bash
-python scripts/lint_crs_rule.py rule.conf      # CRS convention check
+python scripts/lint_crs_rule.py rule.conf      # CRS convention check (custom rules)
+python scripts/lint_crs_rule.py --crs rule.conf  # Rules for the CRS repo (reserved IDs expected)
 python scripts/validate_rule.py rule.conf       # Syntax validation (crslang primary)
+python scripts/crs_contrib_check.py <crs-checkout>  # CRS CI's own lint checks, pinned versions
 ```
 
 ---
@@ -199,7 +201,7 @@ python scripts/validate_rule.py rule.conf       # Syntax validation (crslang pri
 
 1. Fork https://github.com/coreruleset/coreruleset.
 2. Write rule following the template above.
-3. Lint: `python scripts/lint_crs_rule.py your-rule.conf`.
+3. Lint: `python scripts/lint_crs_rule.py --crs your-rule.conf`, then `python scripts/crs_contrib_check.py <your-crs-checkout>`.
 4. If using `@rx` with complex patterns, create a `.ra` file and use `crs-toolchain regex generate`.
 5. Run `crs-toolchain util fp-finder RULE_ID` from CRS repo root to check for false positive candidates.
 6. Write regression tests (positive + negative cases) in go-ftw format.

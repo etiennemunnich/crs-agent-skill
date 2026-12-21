@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
 """
 Lint ModSecurity rules for CRS convention compliance.
-For custom rules (100000-199999). For full CRS repo, use crs-linter.
+
+Default mode is for custom rules (100000-199999): it flags IDs in CRS reserved
+ranges. --crs mode is for rules written for the CRS repository itself: reserved
+IDs are expected there, so only CRS-wide checks run. For the full set of checks
+CRS CI runs, use crs_contrib_check.py (crs-linter + secrules-parser).
+
+Rules are read as logical directives (line continuations joined, chains
+resolved), so actions on separate lines are seen as part of their rule.
 """
 import argparse
 import json
 import re
 import sys
 from pathlib import Path
-from typing import Tuple
+from typing import List, Tuple
+
+import seclang_parse
 
 
 def parse_args():
@@ -33,6 +42,12 @@ def parse_args():
         default="100000-199999",
         help="Expected rule ID range for custom rules (default: 100000-199999)",
     )
+    parser.add_argument(
+        "--crs",
+        action="store_true",
+        help="CRS contributor mode: rules are for the CRS repo, so CRS reserved IDs are expected. "
+             "Run crs_contrib_check.py for the full CRS CI checks.",
+    )
     return parser.parse_args()
 
 
@@ -51,13 +66,19 @@ CRS_RESERVED_RANGES = [
 ]
 
 
+# A detection rule adds to the inbound score (per paranoia level in CRS v4).
+# Threshold setup (..._threshold=5) and 949's blocking sums
+# (tx.blocking_inbound_anomaly_score=+...) are not detections and need no severity.
+SCORE_INCREMENT_RE = re.compile(r"(?:^|[^a-z0-9_])tx\.inbound_anomaly_score(?:_pl[1-4])?\s*=\s*\+", re.IGNORECASE)
+
+
 def parse_custom_range(s: str) -> Tuple[int, int]:
     lo, hi = s.split("-")
     return int(lo), int(hi)
 
 
-def lint_file(path: Path, custom_lo: int, custom_hi: int) -> dict:
-    """Lint a rule file for CRS conventions."""
+def lint_file(path: Path, custom_lo: int, custom_hi: int, crs_mode: bool = False) -> dict:
+    """Lint a rule file for CRS conventions, one logical rule at a time."""
     report = {"file": str(path), "violations": []}
 
     try:
@@ -70,54 +91,52 @@ def lint_file(path: Path, custom_lo: int, custom_hi: int) -> dict:
         })
         return report
 
-    # Extract rule IDs
-    id_re = re.compile(r"id\s*:\s*(\d+)", re.IGNORECASE)
-    # Check for required tags in CRS-style rules
-    tag_re = re.compile(r"tag\s*:\s*['\"]?([^'\"\\]+)['\"]?", re.IGNORECASE)
-    ver_re = re.compile(r"ver\s*:\s*['\"]?([^'\"\\]+)['\"]?", re.IGNORECASE)
+    def add(line: int, rule: str, message: str) -> None:
+        report["violations"].append({"line": line, "rule": rule, "message": message})
 
-    for i, line in enumerate(content.split("\n"), 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
+    # Group chain links with their head so actions on the head count for the chain.
+    groups: List[List[seclang_parse.Rule]] = []
+    for r in seclang_parse.rules(content):
+        if r.is_chain_link and groups:
+            groups[-1].append(r)
+        else:
+            groups.append([r])
 
-        # Rule ID range check
-        for m in id_re.finditer(line):
-            rid = int(m.group(1))
-            if rid < 100000 or rid > 999999:
-                report["violations"].append({
-                    "line": i,
-                    "rule": "id_range",
-                    "message": f"Rule ID {rid} outside valid range (100000-999999)",
-                })
-            elif any(lo <= rid <= hi for lo, hi in CRS_RESERVED_RANGES):
-                report["violations"].append({
-                    "line": i,
-                    "rule": "id_reserved",
-                    "message": f"Rule ID {rid} is in CRS reserved range. Use {custom_lo}-{custom_hi} for custom rules.",
-                })
-            elif rid < custom_lo or rid > custom_hi:
-                report["violations"].append({
-                    "line": i,
-                    "rule": "id_custom_range",
-                    "message": f"Custom rule ID {rid} outside recommended range {custom_lo}-{custom_hi}",
-                })
+    for group in groups:
+        head = group[0]
+        line = head.line
 
-        # Operator case (CRS requires @beginsWith not @beginswith)
-        if "@beginswith" in line.lower() and "@beginsWith" not in line:
-            report["violations"].append({
-                "line": i,
-                "rule": "operator_case",
-                "message": "Use @beginsWith (camelCase) not @beginswith",
-            })
+        rid_text = head.action_value("id")
+        if rid_text is not None:
+            if not rid_text.isdigit():
+                add(line, "id_format", "Rule ID %r is not a number" % rid_text)
+            else:
+                rid = int(rid_text)
+                if rid < 100000 or rid > 999999:
+                    add(line, "id_range", f"Rule ID {rid} outside valid range (100000-999999)")
+                elif crs_mode:
+                    if rid < 900000:
+                        add(line, "id_crs_range",
+                            f"Rule ID {rid} is outside the CRS range (900000-999999)")
+                elif any(lo <= rid <= hi for lo, hi in CRS_RESERVED_RANGES):
+                    add(line, "id_reserved",
+                        f"Rule ID {rid} is in CRS reserved range. Use {custom_lo}-{custom_hi} for custom rules.")
+                elif rid < custom_lo or rid > custom_hi:
+                    add(line, "id_custom_range",
+                        f"Custom rule ID {rid} outside recommended range {custom_lo}-{custom_hi}")
 
-        # Severity when setting anomaly score
-        if "setvar:" in line and "inbound_anomaly" in line and "severity:" not in line:
-            report["violations"].append({
-                "line": i,
-                "rule": "severity_required",
-                "message": "Rules setting anomaly score should include severity: action",
-            })
+        for r in group:
+            op = r.operator
+            if "@beginswith" in op.lower() and "@beginsWith" not in op:
+                add(r.line, "operator_case", "Use @beginsWith (camelCase) not @beginswith")
+
+        # Severity when setting anomaly score: severity belongs on the chain head.
+        sets_score = any(
+            name == "setvar" and SCORE_INCREMENT_RE.search(value)
+            for r in group for name, value in r.actions
+        )
+        if sets_score and head.action_value("severity") is None:
+            add(line, "severity_required", "Rules setting anomaly score should include severity: action")
 
     return report
 
@@ -131,7 +150,7 @@ def main():
         if not f.exists():
             print(f"Error: File not found: {f}", file=sys.stderr)
             sys.exit(1)
-        results.append(lint_file(f, custom_lo, custom_hi))
+        results.append(lint_file(f, custom_lo, custom_hi, crs_mode=args.crs))
 
     output = {
         "passed": all(len(r["violations"]) == 0 for r in results),

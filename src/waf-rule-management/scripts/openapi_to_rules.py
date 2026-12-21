@@ -13,6 +13,8 @@ Categories generated (in order):
 All rules use chained conditions (path → check) and consistent tagging.
 See references/openapi-to-waf.md for full steering guidance.
 """
+from __future__ import annotations
+
 import argparse
 import json
 import re
