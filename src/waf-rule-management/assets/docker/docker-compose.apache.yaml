@@ -1,0 +1,52 @@
+# CRS + Albedo test environment for go-ftw, ModSecurity v2 on Apache
+# (same layout as docker-compose.yaml, which runs libmodsecurity v3 on nginx).
+# WAF (CRS) proxies to Albedo backend. go-ftw sends requests to WAF.
+# See: https://github.com/coreruleset/albedo
+#
+# Custom rules workflow (for first-responder and multi-incident use):
+#   1. Place .conf files in ./incidents.d/ (one per incident, e.g. CVE-2025-55182.conf)
+#   2. Run: cat incidents.d/*.conf > custom-rules.conf   (or use scripts/assemble_rules.sh)
+#   3. docker compose up -d  (or finch compose up -d)
+#
+# Each incident keeps its own .conf + tests/ + report in the incidents/ directory.
+# Only rules in custom-rules.conf are loaded by the WAF.
+#
+# Images are pinned to the digests CRS CI uses (coreruleset/coreruleset
+# tests/docker-compose.yml at e187daa, 2026-12-21), so a run is reproducible.
+# Override with CRS_NGINX_IMAGE / CRS_APACHE_IMAGE / CRS_CORAZA_IMAGE / ALBEDO_IMAGE,
+# e.g. local stand-ins from scripts/build_local_engine_images.sh when ghcr.io is blocked.
+
+services:
+  albedo:
+    container_name: crs-albedo
+    image: ${ALBEDO_IMAGE:-ghcr.io/coreruleset/albedo:0.3.0@sha256:843ed01d28f48b594dcc0278ea9403175a0bf40ec065432040b796f589e89507}
+    command: ["--port", "80"]
+    networks:
+      - crs-test
+
+  crs:
+    container_name: crs-waf-apache
+    image: ${CRS_APACHE_IMAGE:-owasp/modsecurity-crs:apache@sha256:45ee5bff38d7513b66c6726ac5eede3e1702940835e7ddaf96a658fb88f3fd15}
+    ports:
+      - "8080:8080"
+    environment:
+      BACKEND: http://albedo:80
+      # ── Tuning (review before use — see .env.example) ──
+      PARANOIA: ${PARANOIA:-1}
+      BLOCKING_PARANOIA: ${BLOCKING_PARANOIA:-1}
+      ANOMALY_INBOUND: ${ANOMALY_INBOUND:-5}
+      ANOMALY_OUTBOUND: ${ANOMALY_OUTBOUND:-4}
+    volumes:
+      # Runtime exclusions (BEFORE CRS).
+      - ./REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+      # Assembled custom rules (from incidents.d/*.conf).
+      # The RESPONSE-999 prefix ensures loading after all standard CRS rules.
+      - ./custom-rules.conf:/etc/modsecurity.d/owasp-crs/rules/RESPONSE-999-CUSTOM-RULES.conf:ro
+    depends_on:
+      - albedo
+    networks:
+      - crs-test
+
+networks:
+  crs-test:
+    driver: bridge

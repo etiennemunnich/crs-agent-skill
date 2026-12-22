@@ -1,18 +1,23 @@
 # Coraza + CRS + Albedo test environment for go-ftw
 # Uses Coraza WAF (Caddy) instead of ModSecurity. For Coraza-specific testing.
 # See: https://github.com/coreruleset/coraza-crs-docker
+#
+# Images are pinned to the digests CRS CI uses (coreruleset/coreruleset
+# tests/docker-compose.yml at e187daa, 2026-12-21), so a run is reproducible.
+# Override with CRS_NGINX_IMAGE / CRS_APACHE_IMAGE / CRS_CORAZA_IMAGE / ALBEDO_IMAGE,
+# e.g. local stand-ins from scripts/build_local_engine_images.sh when ghcr.io is blocked.
 
 services:
   albedo:
     container_name: crs-albedo
-    image: ghcr.io/coreruleset/albedo:0.3.0
+    image: ${ALBEDO_IMAGE:-ghcr.io/coreruleset/albedo:0.3.0@sha256:843ed01d28f48b594dcc0278ea9403175a0bf40ec065432040b796f589e89507}
     command: ["--port", "80"]
     networks:
       - crs-test
 
   coraza-crs:
     container_name: crs-coraza
-    image: ghcr.io/coreruleset/coraza-crs:caddy-alpine
+    image: ${CRS_CORAZA_IMAGE:-ghcr.io/coreruleset/coraza-crs:caddy-alpine@sha256:3403c5ae09265fb0cf24ac33d5f5f5abfee8ad19c55e3f7b6c14664929509761}
     ports:
       - "8080:8080"
     environment:

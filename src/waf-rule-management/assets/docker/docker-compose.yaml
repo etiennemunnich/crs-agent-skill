@@ -9,18 +9,23 @@
 #
 # Each incident keeps its own .conf + tests/ + report in the incidents/ directory.
 # Only rules in custom-rules.conf are loaded by the WAF.
+#
+# Images are pinned to the digests CRS CI uses (coreruleset/coreruleset
+# tests/docker-compose.yml at e187daa, 2026-12-21), so a run is reproducible.
+# Override with CRS_NGINX_IMAGE / CRS_APACHE_IMAGE / CRS_CORAZA_IMAGE / ALBEDO_IMAGE,
+# e.g. local stand-ins from scripts/build_local_engine_images.sh when ghcr.io is blocked.
 
 services:
   albedo:
     container_name: crs-albedo
-    image: ghcr.io/coreruleset/albedo:0.3.0
+    image: ${ALBEDO_IMAGE:-ghcr.io/coreruleset/albedo:0.3.0@sha256:843ed01d28f48b594dcc0278ea9403175a0bf40ec065432040b796f589e89507}
     command: ["--port", "80"]
     networks:
       - crs-test
 
   crs:
     container_name: crs-waf
-    image: owasp/modsecurity-crs:nginx
+    image: ${CRS_NGINX_IMAGE:-owasp/modsecurity-crs:nginx@sha256:ccec5e3ecd1dcf6b48903268f4fe415fd17914e8bf30fc21263fd05cc7045f29}
     ports:
       - "8080:8080"
     environment:

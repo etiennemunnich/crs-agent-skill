@@ -17,6 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **seclang_parse.py** — shared SecLang reader: joins backslash continuations, reads quoted arguments with escaped quotes, resolves chains, keeps physical line numbers.
 - **Tests** — multi-line, chain and broken-rule fixtures; tests for the validator, linter, reader and contributor check (10 fail on the old code). With `CRS_DIR` set, every CRS rule file must validate and lint clean.
 - **CI** — unit tests on Python 3.8 and 3.12; a job that runs the scripts against CRS v4.31.0 and v4.25.0 LTS with CRS's pinned linters.
+- **crs_regression.py** — runs CRS's full regression suite on ModSecurity v2 (Apache), libmodsecurity v3 (nginx) and Coraza (Caddy) from the CRS checkout's own `tests/docker-compose.yml`, override files and go-ftw pin. `--base REF` runs the base in a temporary git worktree and reports regressions, new failing tests, branch failures of tests the base ignored or forced, tests failing on both sides (to investigate), fixed and new passing tests, with the images and engine versions used. JSON and Markdown reports.
+- **build_local_engine_images.sh** — builds albedo with the Go version its Dockerfile uses and a Coraza stand-in (Caddy + coraza-caddy with the image's build tags), for when ghcr.io cannot be pulled.
+- **docker-compose.apache.yaml** — ModSecurity v2 on Apache, beside the v3 (nginx) and Coraza files.
+- **CI** — `crs-regression.yml` runs the full suite per engine on a schedule, on demand (any CRS ref, optional base) and on PRs that change the runner.
+
+### Changed
+
+- **Docker assets** — images pinned to the digests CRS CI uses, overridable with `CRS_NGINX_IMAGE`, `CRS_APACHE_IMAGE`, `CRS_CORAZA_IMAGE`, `ALBEDO_IMAGE`.
 
 ### Fixed
 

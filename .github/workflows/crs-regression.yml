@@ -1,0 +1,104 @@
+name: CRS regression (full suite)
+
+# Runs crs_regression.py on a CRS checkout across the three engines CRS CI
+# tests, with CRS's own pinned images and go-ftw version. It checks that the
+# harness still matches CRS (images, overrides, go-ftw output) and, with a
+# base ref, shows regressions of a CRS branch against its base.
+
+on:
+  workflow_dispatch:
+    inputs:
+      crs_repo:
+        description: "CRS repository (owner/name)"
+        default: "coreruleset/coreruleset"
+      crs_ref:
+        description: "CRS branch, tag or commit to test"
+        default: "main"
+      base_ref:
+        description: "Optional base ref in the same repository (e.g. main) to compare against"
+        default: ""
+      include:
+        description: "Optional go-ftw --include regex (e.g. ^9342)"
+        default: ""
+  schedule:
+    # Mondays 22:00 UTC (Tuesday morning in Sydney), after the weekly review.
+    - cron: "0 22 * * 1"
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/waf-rule-management/scripts/crs_regression.py"
+      - ".github/workflows/crs-regression.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: ${{ matrix.engine }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [modsec2-apache, modsec3-nginx, coraza-caddy]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Checkout CRS
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ inputs.crs_repo || 'coreruleset/coreruleset' }}
+          ref: ${{ inputs.crs_ref || 'main' }}
+          path: crs
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the go-ftw version CRS pins
+        run: |
+          pin=$(sed -n "s/^ *GO_FTW_VERSION: *['\"]\{0,1\}\([0-9][^'\" ]*\).*/\1/p" crs/.github/workflows/test.yml | head -1)
+          echo "go-ftw $pin"
+          go install "github.com/coreruleset/go-ftw/v2@v${pin}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run the suite
+        env:
+          ENGINE: ${{ matrix.engine }}
+          BASE_REF: ${{ inputs.base_ref }}
+          INCLUDE: ${{ inputs.include }}
+        run: |
+          args=(crs --engines "$ENGINE" --out "reports/$ENGINE")
+          if [ -n "$BASE_REF" ]; then
+            # A branch name resolves as origin/<name>; a tag or commit is used as given.
+            if git -C crs rev-parse --verify -q "origin/$BASE_REF" >/dev/null; then
+              args+=(--base "origin/$BASE_REF")
+            else
+              args+=(--base "$BASE_REF")
+            fi
+          fi
+          if [ -n "$INCLUDE" ]; then args+=(--include "$INCLUDE"); fi
+          python src/waf-rule-management/scripts/crs_regression.py "${args[@]}"
+
+      - name: Summary
+        if: always()
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          if [ -f "reports/$ENGINE/report.md" ]; then cat "reports/$ENGINE/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Make container logs readable for upload
+        if: always()
+        # The engines run as root and write some logs mode 0600, as in CRS's own workflow.
+        run: sudo chmod -R a+r crs/tests/logs || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: crs-regression-${{ matrix.engine }}
+          path: |
+            reports/${{ matrix.engine }}
+            crs/tests/logs/${{ matrix.engine }}
+          if-no-files-found: ignore

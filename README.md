@@ -82,6 +82,8 @@ All scripts live under `src/waf-rule-management/scripts/`.
 | `validate_rule.py` | SecRule syntax validation via crslang and legacy parser |
 | `lint_regex.py` | ReDoS and regex performance linting |
 | `crs_contrib_check.py` | CRS contributor mode: run CRS CI's lint checks on a CRS checkout with the versions CRS pins |
+| `crs_regression.py` | Full CRS suite on ModSecurity v2, v3 and Coraza with CRS CI's pinned images; branch vs base regression diff |
+| `build_local_engine_images.sh` | Build local albedo and Coraza stand-ins when ghcr.io cannot be pulled |
 | `seclang_parse.py` | Shared SecLang reader (line continuations, quoted arguments, chains) used by the validators |
 | `lint_crs_rule.py` | CRS convention checker (ID ranges, phases, actions, metadata) |
 | `analyze_log.py` | Audit log parser -- summaries, top triggered rules, per-rule detail |
