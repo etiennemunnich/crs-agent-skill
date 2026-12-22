@@ -17,11 +17,17 @@ class LogicalLinesTests(unittest.TestCase):
         self.assertEqual([(s, e) for s, e, _ in got], [(3, 5), (6, 6)])
         self.assertEqual(got[0][2], 'SecRule ARGS "@rx a"     "id:1,    phase:2"')
 
-    def test_crlf_and_trailing_space_after_backslash(self):
-        text = 'SecAction \\  \r\n    "id:2,pass"\r\n'
-        got = list(seclang_parse.logical_lines(text))
-        self.assertEqual(len(got), 1)
-        self.assertEqual(got[0][:2], (1, 2))
+    def test_crlf_continuation(self):
+        got = list(seclang_parse.logical_lines('SecAction \\\r\n    "id:2,pass"\r\n'))
+        self.assertEqual([g[:2] for g in got], [(1, 2)])
+
+    def test_space_after_backslash_does_not_continue(self):
+        # As ModSecurity v2 and v3 read it: two directives, not one.
+        got = list(seclang_parse.logical_lines('SecAction \\  \n    "id:2,pass"\n'))
+        self.assertEqual([g[:2] for g in got], [(1, 1), (2, 2)])
+
+    def test_continued_comments(self):
+        self.assertEqual(seclang_parse.continued_comments("# a \\\nSecMarker X\n# b\n"), [1])
 
 
 class TokenizeTests(unittest.TestCase):

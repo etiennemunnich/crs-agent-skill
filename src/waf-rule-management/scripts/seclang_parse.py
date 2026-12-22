@@ -76,15 +76,37 @@ def logical_lines(text: str) -> Iterator[Tuple[int, int, str]]:
             if not stripped or stripped.startswith("#"):
                 continue
             start = num
-        stripped_right = line.rstrip()
-        if stripped_right.endswith("\\"):
-            buf.append(stripped_right[:-1])
+        # The backslash must be the last character: ModSecurity v2 and v3
+        # treat "\ " (backslash then whitespace) as text, not a continuation.
+        if line.endswith("\\"):
+            buf.append(line[:-1])
             continue
         buf.append(line)
         yield start, num, "".join(buf).strip()
         buf = []
     if buf:
         yield start, len(lines), "".join(buf).strip()
+
+
+def continued_comments(text: str) -> List[int]:
+    """Line numbers of comment lines that end in a backslash.
+
+    ModSecurity v2 (Apache's config reader) continues the comment onto the
+    next line, so the next directive is commented out; libmodsecurity v3 does
+    not. logical_lines() follows v3; callers can warn about the difference.
+
+    Only comments followed by a line that is not itself a comment count:
+    a commented-out multi-line example (every line starting with #) reads the
+    same in both engines.
+    """
+    out: List[int] = []
+    lines = [raw.rstrip("\r") for raw in text.split("\n")]
+    for num, line in enumerate(lines, 1):
+        if line.strip().startswith("#") and line.endswith("\\"):
+            nxt = lines[num] if num < len(lines) else ""
+            if nxt.strip() and not nxt.strip().startswith("#"):
+                out.append(num)
+    return out
 
 
 def tokenize(text: str) -> Tuple[List[str], Optional[str]]:
