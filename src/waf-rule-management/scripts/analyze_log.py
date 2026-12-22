@@ -15,6 +15,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Dict, List, Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling modules, also under python -I
 from audit_log_parser import parse_json_log, parse_native_log
 
 RULE_FAMILY_MAP = {

@@ -73,6 +73,7 @@ jobs:
           for script in src/waf-rule-management/scripts/*.py; do
             echo "Checking $script --help ..."
             python "$script" --help > /dev/null 2>&1 || { echo "::error file=$script::--help failed"; failed=1; }
+            python -I "$script" --help > /dev/null 2>&1 || { echo "::error file=$script::--help failed under python -I"; failed=1; }
           done
           exit $failed
 

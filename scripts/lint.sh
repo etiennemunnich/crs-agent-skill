@@ -54,6 +54,8 @@ step "Python --help flags"
 help_ok=true
 for f in src/waf-rule-management/scripts/*.py; do
     python3 "$f" --help >/dev/null 2>&1 || { fail "--help failed: $f"; help_ok=false; }
+    # isolated mode (-I), as callers such as cve-rule-triage run the scripts
+    python3 -I "$f" --help >/dev/null 2>&1 || { fail "--help failed under python -I: $f"; help_ok=false; }
 done
 $help_ok && pass "All .py scripts support --help"
 

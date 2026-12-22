@@ -13,6 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling modules, also under python -I
 from audit_log_parser import parse_json_log, parse_native_log
 
 PROFILE_PATTERNS = {
