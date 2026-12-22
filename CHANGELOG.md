@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **Docker assets** — images pinned to the digests CRS CI uses, overridable with `CRS_NGINX_IMAGE`, `CRS_APACHE_IMAGE`, `CRS_CORAZA_IMAGE`, `ALBEDO_IMAGE`.
+- **Docker assets** — images pinned by digest, overridable with `CRS_NGINX_IMAGE`, `CRS_APACHE_IMAGE`, `CRS_CORAZA_IMAGE`, `ALBEDO_IMAGE`. The ModSecurity images are the CRS 4.32.0 release builds (libmodsecurity 3.0.19, ModSecurity 2.9.17). An earlier change on main pinned CRS CI's digests here, which ship CRS 3.3.10 and 3.3.9 (CI mounts its own rules); that is fixed.
 
 ### Fixed
 

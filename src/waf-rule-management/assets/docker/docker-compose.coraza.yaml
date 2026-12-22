@@ -3,7 +3,8 @@
 # See: https://github.com/coreruleset/coraza-crs-docker
 #
 # Images are pinned to the digests CRS CI uses (coreruleset/coreruleset
-# tests/docker-compose.yml at e187daa, 2026-12-21), so a run is reproducible.
+# tests/docker-compose.yml at e187daa, 2026-12-21), so a run is reproducible. CRS CI mounts
+# its own rules into this image; check which CRS the image ships before relying on it here.
 # Override with CRS_NGINX_IMAGE / CRS_APACHE_IMAGE / CRS_CORAZA_IMAGE / ALBEDO_IMAGE,
 # e.g. local stand-ins from scripts/build_local_engine_images.sh when ghcr.io is blocked.
 

@@ -10,8 +10,9 @@
 # Each incident keeps its own .conf + tests/ + report in the incidents/ directory.
 # Only rules in custom-rules.conf are loaded by the WAF.
 #
-# Images are pinned to the digests CRS CI uses (coreruleset/coreruleset
-# tests/docker-compose.yml at e187daa, 2026-12-21), so a run is reproducible.
+# The engine image is pinned to the CRS 4.32.0 release build (22 Dec 2026: libmodsecurity
+# 3.0.19 / ModSecurity 2.9.17), so a run is reproducible. These files use the CRS rules the
+# image ships; CRS CI's own digests ship CRS 3.3.x and only work because CI mounts its rules.
 # Override with CRS_NGINX_IMAGE / CRS_APACHE_IMAGE / CRS_CORAZA_IMAGE / ALBEDO_IMAGE,
 # e.g. local stand-ins from scripts/build_local_engine_images.sh when ghcr.io is blocked.
 
@@ -25,7 +26,7 @@ services:
 
   crs:
     container_name: crs-waf
-    image: ${CRS_NGINX_IMAGE:-owasp/modsecurity-crs:nginx@sha256:ccec5e3ecd1dcf6b48903268f4fe415fd17914e8bf30fc21263fd05cc7045f29}
+    image: ${CRS_NGINX_IMAGE:-owasp/modsecurity-crs:nginx@sha256:c24784ea3b4f440b885892b57ed9754775d6094538f32af20e61323ae208e1ab}
     ports:
       - "8080:8080"
     environment:
