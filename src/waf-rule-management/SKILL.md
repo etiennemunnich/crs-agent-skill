@@ -74,6 +74,7 @@ python scripts/lint_crs_rule.py --crs rule.conf       # Same, for rules written 
 python scripts/crs_contrib_check.py ~/coreruleset    # CRS CI's lint checks, with CRS's pinned versions
 python scripts/crs_regression.py ~/coreruleset --base origin/main  # Full suite on ModSec v2, v3, Coraza: branch vs base
 python scripts/pl_matrix.py ~/coreruleset --cases cases.yaml --base origin/main  # Rules fired and blocking PL, PL1-4, per engine
+python scripts/waf_probe.py --rules rule.conf --requests reqs.json  # Load custom rules on Coraza, ModSec v3, v2; replay; timing
 bash scripts/build_local_engine_images.sh            # Local albedo/Coraza stand-ins when ghcr.io is blocked
 python scripts/analyze_log.py audit.log --summary     # Log analysis
 python scripts/analyze_log.py audit.log --explain     # Why rules triggered

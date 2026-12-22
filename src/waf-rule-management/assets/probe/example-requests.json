@@ -1,0 +1,8 @@
+[
+  {"name": "exploit", "method": "GET", "uri": "/admin/run?mode=debug",
+   "headers": {"User-Agent": "Mozilla/5.0 (waf_probe)"}, "expect": "match"},
+  {"name": "benign-same-path", "method": "GET", "uri": "/admin/run?mode=normal",
+   "headers": {"User-Agent": "Mozilla/5.0 (waf_probe)"}, "expect": "no-match"},
+  {"name": "body-not-seen-in-phase-1", "method": "POST", "uri": "/admin/run",
+   "headers": {"User-Agent": "Mozilla/5.0 (waf_probe)"}, "body": "mode=debug", "expect": "no-match"}
+]

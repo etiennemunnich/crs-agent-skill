@@ -102,6 +102,37 @@ jobs:
       - name: Run tests
         run: python -m pytest -q tests
 
+  probe:
+    name: waf_probe on Coraza, ModSecurity v3 and v2
+    # Loads the example virtual patch on each engine (Go harness for Coraza, the CRS
+    # release images for ModSecurity) and checks every request matches as expected.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: src/waf-rule-management/scripts/coraza-harness/go.mod
+          cache-dependency-path: src/waf-rule-management/scripts/coraza-harness/go.sum
+
+      - name: Probe the example rules
+        run: |
+          python -I src/waf-rule-management/scripts/waf_probe.py \
+            --rules src/waf-rule-management/assets/probe/example-rules.conf \
+            --requests src/waf-rule-management/assets/probe/example-requests.json \
+            --iterations 200
+
+      - name: Probe tests with the containers
+        env:
+          WAF_PROBE_ENGINES: "1"
+        run: |
+          pip install pyyaml pytest
+          python -m pytest -q tests/waf-rule-management/test_waf_probe.py
+
   crs-release:
     name: Scripts against CRS ${{ matrix.crs }}
     # The built-in validator and lint --crs must be clean on real CRS rules,
