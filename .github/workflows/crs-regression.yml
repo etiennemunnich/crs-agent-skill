@@ -20,6 +20,9 @@ on:
       include:
         description: "Optional go-ftw --include regex (e.g. ^9342)"
         default: ""
+      pl_cases:
+        description: "Cases file for the PL matrix, in this repository"
+        default: "src/waf-rule-management/assets/pl-matrix/example-cases.yaml"
   schedule:
     # Mondays 22:00 UTC (Tuesday morning in Sydney), after the weekly review.
     - cron: "0 22 * * 1"
@@ -27,6 +30,8 @@ on:
     branches: [main]
     paths:
       - "src/waf-rule-management/scripts/crs_regression.py"
+      - "src/waf-rule-management/scripts/pl_matrix.py"
+      - "src/waf-rule-management/assets/pl-matrix/**"
       - ".github/workflows/crs-regression.yml"
 
 permissions:
@@ -82,12 +87,42 @@ jobs:
           if [ -n "$INCLUDE" ]; then args+=(--include "$INCLUDE"); fi
           python src/waf-rule-management/scripts/crs_regression.py "${args[@]}"
 
+      - name: Keep the suite's logs
+        if: always()
+        # The PL matrix reuses tests/logs/<engine>; copy the suite's logs first.
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          sudo chmod -R a+r crs/tests/logs || true
+          mkdir -p "reports/$ENGINE/suite-logs"
+          cp -R "crs/tests/logs/$ENGINE/." "reports/$ENGINE/suite-logs/" || true
+
+      - name: PL matrix
+        if: always()
+        # One engine per job, so engine disagreements show only in an all-engine run.
+        env:
+          ENGINE: ${{ matrix.engine }}
+          BASE_REF: ${{ inputs.base_ref }}
+          PL_CASES: ${{ inputs.pl_cases || 'src/waf-rule-management/assets/pl-matrix/example-cases.yaml' }}
+        run: |
+          python -m pip install --quiet "pyyaml>=6.0"
+          args=(crs --cases "$PL_CASES" --engines "$ENGINE" --out "reports/$ENGINE/pl-matrix")
+          if [ -n "$BASE_REF" ]; then
+            if git -C crs rev-parse --verify -q "origin/$BASE_REF" >/dev/null; then
+              args+=(--base "origin/$BASE_REF")
+            else
+              args+=(--base "$BASE_REF")
+            fi
+          fi
+          python src/waf-rule-management/scripts/pl_matrix.py "${args[@]}"
+
       - name: Summary
         if: always()
         env:
           ENGINE: ${{ matrix.engine }}
         run: |
           if [ -f "reports/$ENGINE/report.md" ]; then cat "reports/$ENGINE/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f "reports/$ENGINE/pl-matrix/report.md" ]; then cat "reports/$ENGINE/pl-matrix/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Make container logs readable for upload
         if: always()

@@ -1,0 +1,42 @@
+# Example cases for scripts/pl_matrix.py. Copy and edit for the rule you are working on.
+# Each case is one request. `payload` + `in` builds it; or give method/uri/headers/body.
+# expect_block_at N: the branch must reach the threshold at PL<=N (detection check).
+# expect_pass_at N:  the branch must NOT reach it at PL<=N (false-positive check).
+cases:
+  - id: xss-query
+    group: attack
+    payload: "<script>alert(1)</script>"
+    expect_block_at: 1
+  - id: sqli-query
+    group: attack
+    payload: "1' OR '1'='1"
+    expect_block_at: 1
+  - id: xss-user-agent
+    group: attack
+    in: header:User-Agent
+    payload: "<script>alert(1)</script>"
+  - id: xss-cookie
+    group: attack
+    in: cookie
+    param: pref
+    payload: "<script>alert(1)</script>"
+  - id: xss-json-body
+    group: attack
+    in: json
+    payload: "<script>alert(1)</script>"
+  - id: xss-xml-body
+    group: attack
+    method: POST
+    uri: /
+    headers: {Content-Type: text/xml}
+    body: '<?xml version="1.0"?><r>&lt;script&gt;alert(1)&lt;/script&gt;</r>'
+  - id: benign-words
+    group: benign
+    payload: "hello world"
+    expect_pass_at: 3
+  - id: benign-form
+    group: benign
+    in: form
+    param: comment
+    payload: "Thanks, see you on Friday"
+    expect_pass_at: 1

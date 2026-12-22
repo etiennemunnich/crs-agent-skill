@@ -73,6 +73,7 @@ python scripts/lint_crs_rule.py rule.conf             # CRS convention lint (cus
 python scripts/lint_crs_rule.py --crs rule.conf       # Same, for rules written for the CRS repo
 python scripts/crs_contrib_check.py ~/coreruleset    # CRS CI's lint checks, with CRS's pinned versions
 python scripts/crs_regression.py ~/coreruleset --base origin/main  # Full suite on ModSec v2, v3, Coraza: branch vs base
+python scripts/pl_matrix.py ~/coreruleset --cases cases.yaml --base origin/main  # Rules fired and blocking PL, PL1-4, per engine
 bash scripts/build_local_engine_images.sh            # Local albedo/Coraza stand-ins when ghcr.io is blocked
 python scripts/analyze_log.py audit.log --summary     # Log analysis
 python scripts/analyze_log.py audit.log --explain     # Why rules triggered
@@ -316,7 +317,7 @@ crs-toolchain util fp-finder 942170
 
 ## CRS Contribution
 
-[crs-contribution-workflow.md](references/crs-contribution-workflow.md) | [crs-rule-format.md](references/crs-rule-format.md). Lint: `python scripts/lint_crs_rule.py --crs`. Before submit, from your CRS branch: `python scripts/crs_contrib_check.py <crs-checkout>` (runs secrules-parser, crs-linter and crs-toolchain as CRS CI does, with the versions CRS pins) and `crs-toolchain util fp-finder RULE_ID`. Prove no regressions with `python scripts/crs_regression.py <crs-checkout> --base origin/main` (full suite on ModSecurity v2, v3 and Coraza with CRS CI's pinned images; tests failing on both sides are listed to investigate, not passed over). Read CRS's `CONTRIBUTING.md`, `AGENTS.md` and `AI-CONTRIBUTIONS.md` first: AI-assisted PRs must say so.
+[crs-contribution-workflow.md](references/crs-contribution-workflow.md) | [crs-rule-format.md](references/crs-rule-format.md). Lint: `python scripts/lint_crs_rule.py --crs`. Before submit, from your CRS branch: `python scripts/crs_contrib_check.py <crs-checkout>` (runs secrules-parser, crs-linter and crs-toolchain as CRS CI does, with the versions CRS pins) and `crs-toolchain util fp-finder RULE_ID`. Prove no regressions with `python scripts/crs_regression.py <crs-checkout> --base origin/main` (full suite on ModSecurity v2, v3 and Coraza with CRS CI's pinned images; tests failing on both sides are listed to investigate, not passed over). Show the PL matrix for the change with `python scripts/pl_matrix.py <crs-checkout> --cases cases.yaml --base origin/main [--rules '^934']`: which rules fire at PL1-PL4 and the lowest PL that blocks, per engine, branch vs base (start from `assets/pl-matrix/example-cases.yaml`; `expect_block_at`/`expect_pass_at` turn cases into checks). Read CRS's `CONTRIBUTING.md`, `AGENTS.md` and `AI-CONTRIBUTIONS.md` first: AI-assisted PRs must say so.
 
 ---
 
