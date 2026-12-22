@@ -161,6 +161,21 @@ def validate_directive(d: "seclang_parse.Directive", chain_link: bool) -> List[D
             "%s: %s (engines accept it, but the quote is probably missing)" % (d.name or "directive", d.error),
         ))
 
+    if d.text[:1] in ("'", '"'):
+        issues.append(_issue(
+            d.line, "error",
+            "Line starts with a quoted argument: the previous line's continuation is broken "
+            "(a space after the backslash?)",
+        ))
+        return issues
+
+    if any(a == "\\" for a in d.args):
+        issues.append(_issue(
+            d.line, "error",
+            "Backslash followed by whitespace is not a line continuation; ModSecurity reads it as an argument",
+        ))
+        return issues
+
     if d.name == "SecRule":
         if len(d.args) < 2:
             issues.append(_issue(
@@ -199,6 +214,11 @@ def validate_directive(d: "seclang_parse.Directive", chain_link: bool) -> List[D
     elif d.name in UPDATE_TARGET_DIRECTIVES:
         if len(d.args) not in (2, 3):
             issues.append(_issue(d.line, "error", "Invalid %s syntax" % d.name))
+        elif len(d.args) == 3:
+            issues.append(_issue(
+                d.line, "warning",
+                "%s with a replacement target: ModSecurity v2 accepts it, libmodsecurity v3 rejects it" % d.name,
+            ))
         elif d.name == "SecRuleUpdateTargetById" and not all(
             part.isdigit() or ("-" in part and all(x.isdigit() for x in part.split("-", 1)))
             for part in d.args[0].split(",")
@@ -214,13 +234,9 @@ def validate_text(content: str) -> List[Dict]:
     pending_chain = False
     last_rule = None
     for d in seclang_parse.directives(content):
+        # ModSecurity v2 and v3 attach a chain to the next SecRule even when another
+        # directive (e.g. SecMarker) sits between them, so only a chain at EOF is an error.
         chain_link = pending_chain and d.name == "SecRule"
-        if pending_chain and d.name != "SecRule":
-            issues.append(_issue(
-                last_rule.line, "error",
-                "Rule ends with chain but the next directive (%s, line %d) is not a SecRule" % (d.name, d.line),
-            ))
-            pending_chain = False
         issues.extend(validate_directive(d, chain_link))
         if d.name in seclang_parse.RULE_DIRECTIVES:
             last_rule = d
@@ -229,7 +245,13 @@ def validate_text(content: str) -> List[Dict]:
             pending_chain = "chain" in [n for n, _ in seclang_parse.split_actions(actions_arg)]
     if pending_chain and last_rule is not None:
         issues.append(_issue(last_rule.line, "error", "Rule ends with chain but no chained SecRule follows"))
-    return issues
+    for num in seclang_parse.continued_comments(content):
+        issues.append(_issue(
+            num, "warning",
+            "Comment ends with a backslash: ModSecurity v2 (Apache) also comments out the next line, "
+            "libmodsecurity v3 does not",
+        ))
+    return sorted(issues, key=lambda i: i["line"])
 
 
 def validate_file(path: Path, use_crslang: bool = True, use_legacy: bool = True,
@@ -261,20 +283,21 @@ def validate_file(path: Path, use_crslang: bool = True, use_legacy: bool = True,
             })
 
     if use_secrules:
+        # secrules-parser's grammar covers what CRS rule files use (SecRule, SecAction,
+        # SecMarker, a few update/remove directives). Engine config such as SecRuleEngine,
+        # SecDefaultAction or SecRuleUpdateActionById fails it although the engines load it,
+        # so a failure is reported as a warning and the other validators still decide.
         sp_result, sp_errors = validate_with_secrules_parser(path)
-        if sp_result is not None:
+        if sp_result:
             parser_validators_used.append("secrules-parser")
-            if not sp_result:
-                report["errors"].extend(sp_errors)
-                report["validator"] = "+".join(parser_validators_used)
-                report["valid"] = False
-                return report
-        else:
-            report["warnings"].append({
-                "line": 0,
-                "severity": "warning",
-                "message": "secrules-parser not found (pip install secrules-parsing); continuing",
-            })
+        elif sp_result is False:
+            for e in sp_errors:
+                report["warnings"].append({
+                    "line": 0,
+                    "severity": "warning",
+                    "message": "secrules-parser (CRS's grammar, CRS rule directives only) rejected the file: "
+                               + e["message"],
+                })
 
     if use_legacy:
         legacy_result, legacy_errors, legacy_name = validate_with_legacy_tool(path)
