@@ -114,7 +114,11 @@
 
 - name: "v1.2"
   color: "0e8a16"
-  description: Release v1.2 (latest)
+  description: Release v1.2
+
+- name: "v1.5"
+  color: "0e8a16"
+  description: Release v1.5 (latest)
 
 # Status
 - name: stale

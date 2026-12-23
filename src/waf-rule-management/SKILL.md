@@ -20,7 +20,7 @@ compatibility: >
   Run scripts/install_tools.sh. Scripts must support --help.
 metadata:
   author: owasp-crs-tooling
-  version: "1.2"
+  version: "1.5"
 ---
 
 # WAF Rule Management

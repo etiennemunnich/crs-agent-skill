@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5] — 2026-12-23
+
 ### Added
 
 - **crs_contrib_check.py** — CRS contributor mode. Runs what CRS CI runs on a CRS checkout (`secrules-parser -c`, `crs-linter` with `crs-linter.toml` or the 4.25 LTS `util/` lists, `crs-toolchain regex format/compare`, `util renumber-tests`), reads the pinned tool versions from the checkout's own workflows, and warns on version mismatches. Missing tools are reported as skipped, never as passed.
@@ -189,7 +191,8 @@ Both configs ≥ 95%. The 1-point differential is environment noise: eval 7 EDEA
 
 ---
 
-[Unreleased]: https://github.com/etiennemunnich/crs-agent-skill/compare/v1.2...HEAD
+[Unreleased]: https://github.com/etiennemunnich/crs-agent-skill/compare/v1.5...HEAD
+[1.5]: https://github.com/etiennemunnich/crs-agent-skill/compare/v1.2...v1.5
 [1.2]: https://github.com/etiennemunnich/crs-agent-skill/compare/v0.9...v1.2
 [0.9]: https://github.com/etiennemunnich/crs-agent-skill/compare/v0.8...v0.9
 [0.8]: https://github.com/etiennemunnich/crs-agent-skill/compare/v0.6...v0.8
